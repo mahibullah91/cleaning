@@ -26,6 +26,18 @@ import {
   sendContactNotification,
   validateContact,
 } from '../shared/contact.js';
+import {
+  ADMIN_COOKIE,
+  adminConfigured,
+  adminCookie,
+  clearAdminCookie,
+  createAdminSession,
+  readCookie,
+  validateBookingUpdate,
+  validateMessageUpdate,
+  verifyAdminPassword,
+  verifyAdminSession,
+} from '../shared/admin.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,6 +82,41 @@ function readContacts() {
 function writeContacts(contacts) {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(contactsFile, JSON.stringify(contacts, null, 2));
+}
+
+const BOOKING_REF_PATTERN = /^BS-[A-Z0-9]{4,12}$/;
+const MESSAGE_REF_PATTERN = /^MSG-[A-Z0-9]{4,12}$/;
+
+function isSecureRequest(req) {
+  const proto = req.get('x-forwarded-proto')?.split(',')[0]?.trim() || req.protocol;
+  return req.secure || proto === 'https';
+}
+
+function originAllowed(req) {
+  // Local dev and the preview proxy use a different scheme and host from the browser origin.
+  if (!isProduction) return true;
+  const origin = req.get('origin');
+  if (!origin) return true;
+  try {
+    const originUrl = new URL(origin);
+    const host = req.get('x-forwarded-host')?.split(',')[0]?.trim() || req.get('host');
+    return Boolean(host) && originUrl.host === host;
+  } catch {
+    return false;
+  }
+}
+
+async function adminGuard(req, res) {
+  if (!adminConfigured(process.env)) {
+    res.status(503).json({ error: 'Admin access is not set up yet. Add ADMIN_PASSWORD to the site secrets.' });
+    return false;
+  }
+  const token = readCookie(req.headers.cookie || '', ADMIN_COOKIE);
+  if (!(await verifyAdminSession(process.env, token))) {
+    res.status(401).json({ error: 'Please sign in to continue.' });
+    return false;
+  }
+  return true;
 }
 
 /* ---------- Stripe helpers ---------- */
@@ -322,6 +369,121 @@ app.post('/api/contact', async (req, res) => {
   contacts[ref] = record;
   writeContacts(contacts);
   return res.status(201).json({ ok: true, reference: ref, delivered, channel });
+});
+
+/* ---------- Owner dashboard ---------- */
+
+app.use('/api/admin', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+app.get('/api/admin/me', async (req, res) => {
+  const configured = adminConfigured(process.env);
+  const token = readCookie(req.headers.cookie || '', ADMIN_COOKIE);
+  const authenticated = configured ? await verifyAdminSession(process.env, token) : false;
+  res.json({ configured, authenticated });
+});
+
+app.post('/api/admin/login', async (req, res) => {
+  if (!adminConfigured(process.env)) {
+    return res.status(503).json({ error: 'Admin access is not set up yet. Add ADMIN_PASSWORD to the site secrets.' });
+  }
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!password) return res.status(400).json({ error: 'Enter the admin password.' });
+  const check = await verifyAdminPassword(process.env, password);
+  if (!check.ok) {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    return res.status(401).json({ error: 'Incorrect password.' });
+  }
+  const token = await createAdminSession(process.env);
+  res.setHeader('Set-Cookie', adminCookie(token, { secure: isSecureRequest(req) }));
+  return res.json({ ok: true });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  res.setHeader('Set-Cookie', clearAdminCookie({ secure: isSecureRequest(req) }));
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/bookings', async (req, res) => {
+  if (!(await adminGuard(req, res))) return;
+  const bookings = Object.values(readBookings())
+    .filter(Boolean)
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .map(publicBooking);
+  res.json({ bookings });
+});
+
+app.get('/api/admin/messages', async (req, res) => {
+  if (!(await adminGuard(req, res))) return;
+  const messages = Object.values(readContacts())
+    .filter(Boolean)
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  res.json({ messages });
+});
+
+app.patch('/api/admin/bookings/:ref', async (req, res) => {
+  if (!(await adminGuard(req, res))) return;
+  if (!originAllowed(req)) return res.status(403).json({ error: 'Request blocked.' });
+
+  const ref = String(req.params.ref || '').toUpperCase();
+  if (!BOOKING_REF_PATTERN.test(ref)) return res.status(400).json({ error: 'Invalid booking reference.' });
+  const { errors, update } = validateBookingUpdate(req.body || {});
+  if (Object.keys(errors).length > 0) return res.status(400).json({ error: 'Please check the update.', errors });
+
+  const bookings = readBookings();
+  const booking = bookings[ref];
+  if (!booking) return res.status(404).json({ error: 'We could not find that booking.' });
+
+  const now = new Date().toISOString();
+  if (update.status !== undefined) booking.status = update.status;
+  if (update.paymentStatus !== undefined) {
+    booking.paymentStatus = update.paymentStatus;
+    if (update.paymentStatus === 'paid') {
+      if (!booking.paidAt) booking.paidAt = now;
+    } else {
+      delete booking.paidAt;
+    }
+  }
+  booking.updatedAt = now;
+  bookings[ref] = booking;
+  writeBookings(bookings);
+  return res.json({ booking: publicBooking(booking) });
+});
+
+app.patch('/api/admin/messages/:ref', async (req, res) => {
+  if (!(await adminGuard(req, res))) return;
+  if (!originAllowed(req)) return res.status(403).json({ error: 'Request blocked.' });
+
+  const ref = String(req.params.ref || '').toUpperCase();
+  if (!MESSAGE_REF_PATTERN.test(ref)) return res.status(400).json({ error: 'Invalid message reference.' });
+  const { status, error } = validateMessageUpdate(req.body || {});
+  if (error) return res.status(400).json({ error });
+
+  const contacts = readContacts();
+  const message = contacts[ref];
+  if (!message) return res.status(404).json({ error: 'We could not find that message.' });
+
+  message.status = status;
+  message.updatedAt = new Date().toISOString();
+  contacts[ref] = message;
+  writeContacts(contacts);
+  return res.json({ message });
+});
+
+app.delete('/api/admin/messages/:ref', async (req, res) => {
+  if (!(await adminGuard(req, res))) return;
+  if (!originAllowed(req)) return res.status(403).json({ error: 'Request blocked.' });
+
+  const ref = String(req.params.ref || '').toUpperCase();
+  if (!MESSAGE_REF_PATTERN.test(ref)) return res.status(400).json({ error: 'Invalid message reference.' });
+
+  const contacts = readContacts();
+  if (!contacts[ref]) return res.status(404).json({ error: 'We could not find that message.' });
+  delete contacts[ref];
+  writeContacts(contacts);
+  return res.json({ ok: true });
 });
 
 app.use('/api', (_req, res) => {

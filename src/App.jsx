@@ -32,6 +32,7 @@ import {
 import Brand from './components/Brand.jsx';
 import QuoteBuilder from './components/QuoteBuilder.jsx';
 import { BookingModal, BookingPage, DemoCheckout } from './components/BookingFlow.jsx';
+import AdminPanel from './components/AdminPanel.jsx';
 import { BUSINESS } from '../shared/business.js';
 import {
   CLEAN_TYPES,
@@ -82,6 +83,7 @@ const PAGE_META = {
   '/reviews': { title: 'Reviews — Brightside Cleaning Co.' },
   '/faq': { title: 'FAQ — Brightside Cleaning Co.' },
   '/contact': { title: 'Contact us — Brightside Cleaning Co.' },
+  '/admin': { title: 'Owner dashboard — Brightside Cleaning Co.' },
 };
 
 const SERVICES = [
@@ -948,6 +950,10 @@ function SiteFooter({ navigate, onChooseSpace }) {
             <Clock size={16} aria-hidden="true" />
             {BUSINESS.hours}
           </span>
+          <PageLink to="/admin" navigate={navigate} className="footer-owner-link">
+            <Lock size={13} aria-hidden="true" />
+            Owner login
+          </PageLink>
         </div>
       </div>
 
@@ -1533,6 +1539,10 @@ export default function App() {
     if (path === '/demo-checkout') title = 'Checkout — Brightside Cleaning Co.';
     document.title = title;
   }, [path, routePath]);
+
+  if (path === '/admin') {
+    return <AdminPanel navigate={navigate} />;
+  }
 
   if (path.startsWith('/booking/')) {
     const ref = decodeURIComponent(path.split('/')[2] || '').toUpperCase();

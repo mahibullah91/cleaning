@@ -1,0 +1,10 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+.dev.vars.*
+.env
+.env.local
+data/*.json
+.DS_Store
+npm-debug.log*

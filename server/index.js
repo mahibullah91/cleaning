@@ -23,7 +23,7 @@ import {
 } from '../shared/bookings.js';
 import {
   createContactReference,
-  sendContactEmail,
+  sendContactNotification,
   validateContact,
 } from '../shared/contact.js';
 
@@ -305,20 +305,23 @@ app.post('/api/contact', async (req, res) => {
   };
 
   let delivered = false;
+  let channel = 'none';
   try {
-    const result = await sendContactEmail(process.env, input.contact, ref);
+    const result = await sendContactNotification(process.env, input.contact, ref);
     delivered = result.delivered;
-    record.emailStatus = result.delivered ? 'sent' : result.reason || 'not_configured';
+    channel = result.channel || 'none';
+    record.deliveryChannel = channel;
+    record.deliveryStatus = result.delivered ? 'sent' : result.reason || 'not_configured';
   } catch (error) {
-    record.emailStatus = 'failed';
-    record.emailError = error.message;
-    console.error(`Contact email failed for ${ref}:`, error.message);
+    record.deliveryStatus = 'failed';
+    record.deliveryError = error.message;
+    console.error(`Contact notification failed for ${ref}:`, error.message);
   }
 
   record.delivered = delivered;
   contacts[ref] = record;
   writeContacts(contacts);
-  return res.status(201).json({ ok: true, reference: ref, delivered });
+  return res.status(201).json({ ok: true, reference: ref, delivered, channel });
 });
 
 app.use('/api', (_req, res) => {

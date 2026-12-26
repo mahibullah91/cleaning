@@ -129,31 +129,42 @@ export function contactEmailSettings(env = {}) {
   return { apiKey, to, from, enabled: Boolean(apiKey) };
 }
 
-export function buildContactEmail(contact, ref) {
+export function telegramSettings(env = {}) {
+  const botToken = String(env.TELEGRAM_BOT_TOKEN ?? '').trim();
+  const chatId = String(env.TELEGRAM_CHAT_ID ?? '').trim();
+  const threadId = String(env.TELEGRAM_THREAD_ID ?? '').trim();
+  return { botToken, chatId, threadId, enabled: Boolean(botToken && chatId) };
+}
+
+export function buildContactMessage(contact, ref) {
   const topicLabel = labelFor(CONTACT_TOPICS, contact.topic);
   const methodLabel = labelFor(CONTACT_METHODS, contact.preferredContact);
   const sizeLabel = labelFor(CONTACT_SIZES, contact.spaceSize);
   const frequencyLabel = labelFor(CONTACT_FREQUENCIES, contact.frequency);
   const timelineLabel = labelFor(CONTACT_TIMELINES, contact.timeline);
 
+  return [
+    'New message from the Brightside Cleaning website',
+    `Reference: ${ref}`,
+    '',
+    `Name: ${contact.name}`,
+    `Email: ${contact.email}`,
+    `Phone: ${contact.phone || 'Not provided'}`,
+    `Preferred reply: ${methodLabel}`,
+    `Topic: ${topicLabel}`,
+    `Space size: ${sizeLabel}`,
+    `Frequency: ${frequencyLabel}`,
+    `Timeline: ${timelineLabel}`,
+    '',
+    'Message:',
+    contact.message,
+  ].join('\n');
+}
+
+export function buildContactEmail(contact, ref) {
   return {
-    subject: `New website message: ${topicLabel} — ${contact.name}`,
-    text: [
-      'New message from the Brightside Cleaning website',
-      `Reference: ${ref}`,
-      '',
-      `Name: ${contact.name}`,
-      `Email: ${contact.email}`,
-      `Phone: ${contact.phone || 'Not provided'}`,
-      `Preferred reply: ${methodLabel}`,
-      `Topic: ${topicLabel}`,
-      `Space size: ${sizeLabel}`,
-      `Frequency: ${frequencyLabel}`,
-      `Timeline: ${timelineLabel}`,
-      '',
-      'Message:',
-      contact.message,
-    ].join('\n'),
+    subject: `New website message: ${labelFor(CONTACT_TOPICS, contact.topic)} — ${contact.name}`,
+    text: buildContactMessage(contact, ref),
   };
 }
 
@@ -189,4 +200,52 @@ export async function sendContactEmail(env, contact, ref) {
   }
 
   return { delivered: true, id: data?.id || '' };
+}
+
+export async function sendContactTelegram(env, contact, ref) {
+  const settings = telegramSettings(env);
+  if (!settings.enabled) return { delivered: false, channel: 'telegram', reason: 'not_configured' };
+
+  const payload = {
+    chat_id: settings.chatId,
+    text: buildContactMessage(contact, ref),
+    disable_web_page_preview: true,
+  };
+  if (settings.threadId) {
+    payload.message_thread_id = /^\d+$/.test(settings.threadId) ? Number(settings.threadId) : settings.threadId;
+  }
+
+  let response;
+  try {
+    response = await fetch(`https://api.telegram.org/bot${settings.botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch (error) {
+    const message = String(error?.message || error).replaceAll(settings.botToken, '[redacted]');
+    throw new Error(`Telegram request failed: ${message}`);
+  }
+
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+
+  if (!response.ok || data?.ok === false) {
+    throw new Error(data?.description || `Telegram request failed (${response.status}).`);
+  }
+
+  return { delivered: true, channel: 'telegram', id: data?.result?.message_id ?? null };
+}
+
+export async function sendContactNotification(env, contact, ref) {
+  if (telegramSettings(env).enabled) return sendContactTelegram(env, contact, ref);
+  if (contactEmailSettings(env).enabled) {
+    const result = await sendContactEmail(env, contact, ref);
+    return { ...result, channel: 'email' };
+  }
+  return { delivered: false, channel: 'none', reason: 'not_configured' };
 }

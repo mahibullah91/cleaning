@@ -17,7 +17,7 @@ import {
 } from '../shared/bookings.js';
 import {
   createContactReference,
-  sendContactEmail,
+  sendContactNotification,
   validateContact,
 } from '../shared/contact.js';
 
@@ -330,14 +330,17 @@ app.post('/api/contact', async (c) => {
   };
 
   let delivered = false;
+  let channel = 'none';
   try {
-    const result = await sendContactEmail(c.env, input.contact, ref);
+    const result = await sendContactNotification(c.env, input.contact, ref);
     delivered = result.delivered;
-    record.emailStatus = result.delivered ? 'sent' : result.reason || 'not_configured';
+    channel = result.channel || 'none';
+    record.deliveryChannel = channel;
+    record.deliveryStatus = result.delivered ? 'sent' : result.reason || 'not_configured';
   } catch (error) {
-    record.emailStatus = 'failed';
-    record.emailError = error.message;
-    console.error(`Contact email failed for ${ref}:`, error.message);
+    record.deliveryStatus = 'failed';
+    record.deliveryError = error.message;
+    console.error(`Contact notification failed for ${ref}:`, error.message);
   }
 
   record.delivered = delivered;
@@ -350,7 +353,7 @@ app.post('/api/contact', async (c) => {
     }
   }
 
-  return c.json({ ok: true, reference: ref, delivered }, 201);
+  return c.json({ ok: true, reference: ref, delivered, channel }, 201);
 });
 
 app.all('/api/*', (c) => c.json({ error: 'API route not found.' }, 404));

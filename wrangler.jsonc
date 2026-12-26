@@ -11,8 +11,8 @@
   },
   "kv_namespaces": [
     {
-      "binding": "BOOKINGS"
-      // Add the real id from: npx wrangler kv namespace create BOOKINGS
+      "binding": "BOOKINGS",
+      "id": "448abcf2c56d47e8a46a8faf45a665a1"
     }
   ],
   "observability": {

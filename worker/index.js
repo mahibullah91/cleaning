@@ -15,6 +15,11 @@ import {
   publicBooking,
   validateBooking,
 } from '../shared/bookings.js';
+import {
+  createContactReference,
+  sendContactEmail,
+  validateContact,
+} from '../shared/contact.js';
 
 const app = new Hono();
 const STRIPE_API = 'https://api.stripe.com/v1';
@@ -105,7 +110,7 @@ async function createStripeCheckout(c, booking) {
   form.set('metadata[bookingRef]', booking.ref);
   form.set('payment_intent_data[metadata][bookingRef]', booking.ref);
   form.set('success_url', `${baseUrl}/booking/${booking.ref}?paid=1`);
-  form.set('cancel_url', `${baseUrl}/?booking=${booking.ref}&cancelled=1#quote`);
+  form.set('cancel_url', `${baseUrl}/quote?booking=${booking.ref}&cancelled=1`);
 
   const session = await stripeRequest(c.env, '/checkout/sessions', { method: 'POST', form });
   return { sessionId: session.id, url: session.url };
@@ -298,6 +303,54 @@ app.post('/api/demo-pay', async (c) => {
   await writeBooking(c.env, booking);
 
   return c.json({ booking: publicBooking(booking) });
+});
+
+app.post('/api/contact', async (c) => {
+  if (!c.env.BOOKINGS) return storageError(c);
+
+  const body = await readJson(c.req.raw);
+  if (!body) return c.json({ error: 'Invalid request body.' }, 400);
+
+  // Hidden honeypot field: quietly accept bot submissions without storing or emailing them.
+  if (cleanText(body.website, 200)) {
+    return c.json({ ok: true, reference: '', delivered: false }, 201);
+  }
+
+  const input = validateContact(body);
+  if (Object.keys(input.errors).length > 0) {
+    return c.json({ error: 'Please check the highlighted details.', errors: input.errors }, 400);
+  }
+
+  const ref = createContactReference();
+  const record = {
+    ref,
+    createdAt: new Date().toISOString(),
+    status: 'new',
+    ...input.contact,
+  };
+
+  let delivered = false;
+  try {
+    const result = await sendContactEmail(c.env, input.contact, ref);
+    delivered = result.delivered;
+    record.emailStatus = result.delivered ? 'sent' : result.reason || 'not_configured';
+  } catch (error) {
+    record.emailStatus = 'failed';
+    record.emailError = error.message;
+    console.error(`Contact email failed for ${ref}:`, error.message);
+  }
+
+  record.delivered = delivered;
+  try {
+    await c.env.BOOKINGS.put(`contact:${ref}`, JSON.stringify(record));
+  } catch (error) {
+    console.error(`Could not save contact message ${ref}:`, error.message);
+    if (!delivered) {
+      return c.json({ error: 'We could not send your message. Please call us instead.' }, 503);
+    }
+  }
+
+  return c.json({ ok: true, reference: ref, delivered }, 201);
 });
 
 app.all('/api/*', (c) => c.json({ error: 'API route not found.' }, 404));

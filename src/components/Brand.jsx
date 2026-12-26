@@ -1,7 +1,7 @@
 import { Sparkles } from 'lucide-react';
 import { BUSINESS } from '../../shared/business.js';
 
-export default function Brand({ href = '#top', light = false, onClick }) {
+export default function Brand({ href = '/', light = false, onClick }) {
   return (
     <a className={`brand${light ? ' brand-light' : ''}`} href={href} onClick={onClick} aria-label={`${BUSINESS.legalName} home`}>
       <span className="brand-mark" aria-hidden="true">

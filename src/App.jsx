@@ -9,11 +9,13 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  CircleAlert,
   CircleCheck,
   Clock,
   CreditCard,
   FlaskConical,
   House,
+  LoaderCircle,
   Lock,
   Mail,
   MapPin,
@@ -35,14 +37,52 @@ import {
   CLEAN_TYPES,
   DEFAULT_SELECTION,
   SIZE_BANDS,
+  SPACE_TYPES,
   calculateQuote,
   formatMoney,
   serviceStartingPrice,
 } from '../shared/pricing.js';
+import {
+  CONTACT_FREQUENCIES,
+  CONTACT_METHODS,
+  CONTACT_SIZES,
+  CONTACT_TIMELINES,
+  CONTACT_TOPICS,
+} from '../shared/contact.js';
 import { requestJson } from './lib/api.js';
 
 const FALLBACK_CONFIG = { businessEmail: BUSINESS.email, autoDeposit: true, cardMode: 'demo' };
 const SAMPLE_QUOTE = calculateQuote(DEFAULT_SELECTION);
+
+const NAV_ITEMS = [
+  { label: 'Services', to: '/services' },
+  { label: 'Instant quote', to: '/quote' },
+  { label: 'How it works', to: '/how-it-works' },
+  { label: 'Payments', to: '/payments' },
+  { label: 'Reviews', to: '/reviews' },
+  { label: 'Contact', to: '/contact' },
+];
+
+const MOBILE_NAV_ITEMS = [
+  NAV_ITEMS[0],
+  NAV_ITEMS[1],
+  NAV_ITEMS[2],
+  NAV_ITEMS[3],
+  NAV_ITEMS[4],
+  { label: 'FAQ', to: '/faq' },
+  NAV_ITEMS[5],
+];
+
+const PAGE_META = {
+  '/': { title: 'Brightside Cleaning Co. — Instant quotes. Spotless spaces.' },
+  '/services': { title: 'Cleaning services — Brightside Cleaning Co.' },
+  '/quote': { title: 'Instant quote — Brightside Cleaning Co.' },
+  '/how-it-works': { title: 'How it works — Brightside Cleaning Co.' },
+  '/payments': { title: 'Payment options — Brightside Cleaning Co.' },
+  '/reviews': { title: 'Reviews — Brightside Cleaning Co.' },
+  '/faq': { title: 'FAQ — Brightside Cleaning Co.' },
+  '/contact': { title: 'Contact us — Brightside Cleaning Co.' },
+};
 
 const SERVICES = [
   {
@@ -166,6 +206,45 @@ const MARQUEE_ITEMS = [
   `Serving ${BUSINESS.serviceArea}`,
 ];
 
+const EMPTY_CONTACT_FORM = {
+  name: '',
+  email: '',
+  phone: '',
+  preferredContact: 'email',
+  topic: 'home',
+  spaceSize: 'unsure',
+  frequency: 'unsure',
+  timeline: 'two-weeks',
+  message: '',
+  website: '',
+};
+
+/* ------------------------------------------------------------------ */
+/* Routing helpers                                                     */
+/* ------------------------------------------------------------------ */
+
+function normalizePath(pathname) {
+  const trimmed = pathname.replace(/\/+$/, '');
+  return trimmed || '/';
+}
+
+function PageLink({ to, navigate, onClick, children, ...rest }) {
+  const handleClick = (event) => {
+    onClick?.(event);
+    if (event.defaultPrevented) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (rest.target === '_blank' || rest.download) return;
+    event.preventDefault();
+    navigate(to);
+  };
+
+  return (
+    <a href={to} {...rest} onClick={handleClick}>
+      {children}
+    </a>
+  );
+}
+
 function Stars({ size = 14, label = '5 out of 5 stars' }) {
   return (
     <span className="stars" role="img" aria-label={label}>
@@ -177,7 +256,7 @@ function Stars({ size = 14, label = '5 out of 5 stars' }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Hero                                                                */
+/* Top bar and header                                                  */
 /* ------------------------------------------------------------------ */
 
 function TopBar() {
@@ -199,19 +278,33 @@ function TopBar() {
   );
 }
 
-function SiteHeader({ menuOpen, setMenuOpen }) {
+function SiteHeader({ menuOpen, setMenuOpen, navigate, currentPath }) {
   const closeMenu = () => setMenuOpen(false);
+
   return (
     <header className="site-header">
       <div className="container header-inner">
-        <Brand href="#top" onClick={closeMenu} />
+        <Brand
+          href="/"
+          onClick={(event) => {
+            event.preventDefault();
+            closeMenu();
+            navigate('/');
+          }}
+        />
 
         <nav className="desktop-nav" aria-label="Main navigation">
-          <a href="#services">Services</a>
-          <a href="#quote">Instant quote</a>
-          <a href="#how">How it works</a>
-          <a href="#payments">Payments</a>
-          <a href="#reviews">Reviews</a>
+          {NAV_ITEMS.map((item) => (
+            <PageLink
+              key={item.to}
+              to={item.to}
+              navigate={navigate}
+              onClick={closeMenu}
+              aria-current={currentPath === item.to ? 'page' : undefined}
+            >
+              {item.label}
+            </PageLink>
+          ))}
         </nav>
 
         <div className="header-actions">
@@ -219,10 +312,10 @@ function SiteHeader({ menuOpen, setMenuOpen }) {
             <Phone size={16} aria-hidden="true" />
             {BUSINESS.phone}
           </a>
-          <a className="btn btn-primary btn-sm header-cta" href="#quote" onClick={closeMenu}>
+          <PageLink className="btn btn-primary btn-sm header-cta" to="/quote" navigate={navigate} onClick={closeMenu}>
             Get my price
             <ArrowUpRight size={16} aria-hidden="true" />
-          </a>
+          </PageLink>
           <button
             type="button"
             className="menu-btn"
@@ -239,29 +332,22 @@ function SiteHeader({ menuOpen, setMenuOpen }) {
       {menuOpen ? (
         <div className="mobile-menu" id="mobile-menu">
           <nav className="container" aria-label="Mobile navigation">
-            <a href="#services" onClick={closeMenu}>
-              Services
-            </a>
-            <a href="#quote" onClick={closeMenu}>
-              Instant quote
-            </a>
-            <a href="#how" onClick={closeMenu}>
-              How it works
-            </a>
-            <a href="#payments" onClick={closeMenu}>
-              Payments
-            </a>
-            <a href="#reviews" onClick={closeMenu}>
-              Reviews
-            </a>
-            <a href="#faq" onClick={closeMenu}>
-              FAQ
-            </a>
+            {MOBILE_NAV_ITEMS.map((item) => (
+              <PageLink
+                key={item.to}
+                to={item.to}
+                navigate={navigate}
+                onClick={closeMenu}
+                aria-current={currentPath === item.to ? 'page' : undefined}
+              >
+                {item.label}
+              </PageLink>
+            ))}
             <div className="mobile-menu-actions">
-              <a className="btn btn-primary btn-block" href="#quote" onClick={closeMenu}>
+              <PageLink className="btn btn-primary btn-block" to="/quote" navigate={navigate} onClick={closeMenu}>
                 Get my instant price
                 <ArrowRight size={17} aria-hidden="true" />
-              </a>
+              </PageLink>
               <a className="btn btn-outline btn-block" href={BUSINESS.phoneHref}>
                 <Phone size={16} aria-hidden="true" />
                 {BUSINESS.phone}
@@ -274,7 +360,11 @@ function SiteHeader({ menuOpen, setMenuOpen }) {
   );
 }
 
-function Hero() {
+/* ------------------------------------------------------------------ */
+/* Hero and trust strip                                                */
+/* ------------------------------------------------------------------ */
+
+function Hero({ navigate }) {
   return (
     <section className="hero" id="top">
       <div className="container hero-grid">
@@ -293,13 +383,13 @@ function Hero() {
             price right now, and book in minutes.
           </p>
           <div className="hero-actions">
-            <a className="btn btn-primary btn-lg" href="#quote">
+            <PageLink className="btn btn-primary btn-lg" to="/quote" navigate={navigate}>
               Get my instant price
               <ArrowRight size={19} aria-hidden="true" />
-            </a>
-            <a className="btn btn-outline btn-lg" href="#how">
+            </PageLink>
+            <PageLink className="btn btn-outline btn-lg" to="/how-it-works" navigate={navigate}>
               See how it works
-            </a>
+            </PageLink>
           </div>
 
           <div className="hero-proof">
@@ -500,7 +590,7 @@ function QuoteSection({ onBook, spaceRequest, cancelledRef, onReturnToBooking, o
 /* How it works                                                        */
 /* ------------------------------------------------------------------ */
 
-function HowItWorks() {
+function HowItWorks({ navigate }) {
   return (
     <section className="section how-section" id="how">
       <div className="container how-grid">
@@ -544,10 +634,10 @@ function HowItWorks() {
               </li>
             ))}
           </ol>
-          <a className="btn btn-primary" href="#quote">
+          <PageLink className="btn btn-primary" to="/quote" navigate={navigate}>
             Start my instant quote
             <ArrowRight size={18} aria-hidden="true" />
-          </a>
+          </PageLink>
         </div>
       </div>
     </section>
@@ -703,7 +793,7 @@ function Payments({ config }) {
 /* FAQ, CTA, footer                                                    */
 /* ------------------------------------------------------------------ */
 
-function Faq() {
+function Faq({ navigate }) {
   return (
     <section className="section faq-section" id="faq">
       <div className="container faq-grid">
@@ -713,8 +803,12 @@ function Faq() {
             Questions? We have <em>answers.</em>
           </h2>
           <p className="section-lead">
-            Still unsure about something? Call us at <a href={BUSINESS.phoneHref}>{BUSINESS.phone}</a> or email{' '}
-            <a href={`mailto:${BUSINESS.email}`}>{BUSINESS.email}</a>. A real person answers.
+            Still unsure about something? Call us at <a href={BUSINESS.phoneHref}>{BUSINESS.phone}</a>, email{' '}
+            <a href={`mailto:${BUSINESS.email}`}>{BUSINESS.email}</a>, or{' '}
+            <PageLink to="/contact" navigate={navigate}>
+              send us a message
+            </PageLink>
+            . A real person answers.
           </p>
           <div className="faq-mini-card">
             <Clock size={20} aria-hidden="true" />
@@ -741,7 +835,7 @@ function Faq() {
   );
 }
 
-function FinalCta() {
+function FinalCta({ navigate }) {
   return (
     <section className="final-cta">
       <div className="container">
@@ -755,22 +849,29 @@ function FinalCta() {
             </h2>
             <p>See your exact price in about a minute. No calls, no email, no pressure.</p>
           </div>
-          <a className="btn btn-lime btn-lg cta-btn" href="#quote">
+          <PageLink className="btn btn-lime btn-lg cta-btn" to="/quote" navigate={navigate}>
             Get my instant price
             <ArrowRight size={19} aria-hidden="true" />
-          </a>
+          </PageLink>
         </div>
       </div>
     </section>
   );
 }
 
-function SiteFooter({ onChooseSpace }) {
+function SiteFooter({ navigate, onChooseSpace }) {
   return (
     <footer className="site-footer">
       <div className="container footer-grid">
         <div className="footer-brand">
-          <Brand href="#top" light />
+          <Brand
+            href="/"
+            light
+            onClick={(event) => {
+              event.preventDefault();
+              navigate('/');
+            }}
+          />
           <p>
             Thoughtful, reliable cleaning for homes, offices, shops and every kind of business across{' '}
             {BUSINESS.serviceArea}.
@@ -783,11 +884,27 @@ function SiteFooter({ onChooseSpace }) {
 
         <div className="footer-col">
           <h3>Explore</h3>
-          <a href="#services">Services</a>
-          <a href="#quote">Instant quote</a>
-          <a href="#how">How it works</a>
-          <a href="#payments">Payment options</a>
-          <a href="#faq">FAQ</a>
+          <PageLink to="/services" navigate={navigate}>
+            Services
+          </PageLink>
+          <PageLink to="/quote" navigate={navigate}>
+            Instant quote
+          </PageLink>
+          <PageLink to="/how-it-works" navigate={navigate}>
+            How it works
+          </PageLink>
+          <PageLink to="/payments" navigate={navigate}>
+            Payment options
+          </PageLink>
+          <PageLink to="/reviews" navigate={navigate}>
+            Reviews
+          </PageLink>
+          <PageLink to="/faq" navigate={navigate}>
+            FAQ
+          </PageLink>
+          <PageLink to="/contact" navigate={navigate}>
+            Contact
+          </PageLink>
         </div>
 
         <div className="footer-col">
@@ -819,6 +936,10 @@ function SiteFooter({ onChooseSpace }) {
             <Mail size={16} aria-hidden="true" />
             {BUSINESS.email}
           </a>
+          <PageLink to="/contact" navigate={navigate}>
+            <Send size={16} aria-hidden="true" />
+            Send a message
+          </PageLink>
           <span>
             <MapPin size={16} aria-hidden="true" />
             {BUSINESS.serviceArea}
@@ -847,31 +968,12 @@ function SiteFooter({ onChooseSpace }) {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Landing page                                                        */
-/* ------------------------------------------------------------------ */
-
-function HomePage({ config, navigate, initialSearch }) {
-  const payConfig = config || FALLBACK_CONFIG;
+function SiteLayout({ navigate, currentPath, onChooseSpace, children }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [bookingQuote, setBookingQuote] = useState(null);
-  const [spaceRequest, setSpaceRequest] = useState(null);
-  const [cancelledRef, setCancelledRef] = useState('');
 
   useEffect(() => {
-    const params = new URLSearchParams(initialSearch);
-    if (params.get('cancelled') === '1' && params.get('booking')) {
-      setCancelledRef(params.get('booking').toUpperCase());
-    }
-  }, [initialSearch]);
-
-  const chooseSpace = (spaceType) => {
-    setSpaceRequest({ spaceType, nonce: Date.now() });
     setMenuOpen(false);
-    window.requestAnimationFrame(() => {
-      document.getElementById('quote')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  };
+  }, [currentPath]);
 
   return (
     <div className="site-shell" id="top">
@@ -879,36 +981,71 @@ function HomePage({ config, navigate, initialSearch }) {
         Skip to content
       </a>
       <TopBar />
-      <SiteHeader menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
+      <SiteHeader menuOpen={menuOpen} setMenuOpen={setMenuOpen} navigate={navigate} currentPath={currentPath} />
+      <main id="main">{children}</main>
+      <SiteFooter navigate={navigate} onChooseSpace={onChooseSpace} />
+    </div>
+  );
+}
 
-      <main id="main">
-        <Hero />
-        <TrustStrip />
-        <Services onChooseSpace={chooseSpace} />
-        <QuoteSection
-          onBook={setBookingQuote}
-          spaceRequest={spaceRequest}
-          cancelledRef={cancelledRef}
-          onReturnToBooking={() => navigate(`/booking/${encodeURIComponent(cancelledRef)}`)}
-          onDismissCancel={() => setCancelledRef('')}
-        />
-        <HowItWorks />
-        <Reviews />
-        <Payments config={payConfig} />
-        <Faq />
-        <FinalCta />
-      </main>
+/* ------------------------------------------------------------------ */
+/* Pages                                                               */
+/* ------------------------------------------------------------------ */
 
-      <SiteFooter
-        onChooseSpace={(spaceType) => {
-          chooseSpace(spaceType);
+function HomePage({ navigate, onChooseSpace }) {
+  return (
+    <>
+      <Hero navigate={navigate} />
+      <TrustStrip />
+      <Services onChooseSpace={onChooseSpace} />
+      <FinalCta navigate={navigate} />
+    </>
+  );
+}
+
+function ServicesPage({ navigate, onChooseSpace }) {
+  return (
+    <>
+      <Services onChooseSpace={onChooseSpace} />
+      <FinalCta navigate={navigate} />
+    </>
+  );
+}
+
+function QuotePage({ config, navigate, initialSearch }) {
+  const [bookingQuote, setBookingQuote] = useState(null);
+  const [cancelDismissed, setCancelDismissed] = useState(false);
+
+  useEffect(() => {
+    setCancelDismissed(false);
+  }, [initialSearch]);
+
+  const params = new URLSearchParams(initialSearch);
+  const cancelledRef =
+    !cancelDismissed && params.get('cancelled') === '1' && params.get('booking')
+      ? params.get('booking').toUpperCase()
+      : '';
+  const spaceParam = params.get('space');
+  const spaceRequest =
+    spaceParam && SPACE_TYPES[spaceParam] ? { spaceType: spaceParam, nonce: initialSearch } : null;
+
+  return (
+    <>
+      <QuoteSection
+        onBook={setBookingQuote}
+        spaceRequest={spaceRequest}
+        cancelledRef={cancelledRef}
+        onReturnToBooking={() => navigate(`/booking/${encodeURIComponent(cancelledRef)}`)}
+        onDismissCancel={() => {
+          setCancelDismissed(true);
+          navigate('/quote');
         }}
       />
 
       {bookingQuote ? (
         <BookingModal
           quote={bookingQuote}
-          config={payConfig}
+          config={config}
           onClose={() => setBookingQuote(null)}
           onBooked={(ref) => {
             setBookingQuote(null);
@@ -916,7 +1053,431 @@ function HomePage({ config, navigate, initialSearch }) {
           }}
         />
       ) : null}
-    </div>
+    </>
+  );
+}
+
+function HowItWorksPage({ navigate }) {
+  return (
+    <>
+      <HowItWorks navigate={navigate} />
+      <FinalCta navigate={navigate} />
+    </>
+  );
+}
+
+function PaymentsPage({ config, navigate }) {
+  return (
+    <>
+      <Payments config={config} />
+      <FinalCta navigate={navigate} />
+    </>
+  );
+}
+
+function ReviewsPage({ navigate }) {
+  return (
+    <>
+      <Reviews />
+      <FinalCta navigate={navigate} />
+    </>
+  );
+}
+
+function FaqPage({ navigate }) {
+  return (
+    <>
+      <Faq navigate={navigate} />
+      <FinalCta navigate={navigate} />
+    </>
+  );
+}
+
+function ContactPage({ config, navigate }) {
+  const businessEmail = config?.businessEmail || BUSINESS.email;
+  const [form, setForm] = useState(EMPTY_CONTACT_FORM);
+  const [errors, setErrors] = useState({});
+  const [serverError, setServerError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState(null);
+  const [sentName, setSentName] = useState('');
+
+  const update = (field, value) => {
+    setForm((previous) => ({ ...previous, [field]: value }));
+    setErrors((previous) => {
+      if (!previous[field]) return previous;
+      const next = { ...previous };
+      delete next[field];
+      return next;
+    });
+    setServerError('');
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setSubmitting(true);
+    setServerError('');
+    setErrors({});
+
+    try {
+      const data = await requestJson('/api/contact', {
+        method: 'POST',
+        body: JSON.stringify(form),
+      });
+      setSentName(form.name.trim());
+      setResult(data);
+      setForm(EMPTY_CONTACT_FORM);
+    } catch (error) {
+      setErrors(error.fields || {});
+      setServerError(error.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const firstName = sentName ? sentName.split(/\s+/)[0] : '';
+
+  return (
+    <section className="section contact-section">
+      <div className="container contact-grid">
+        <div className="contact-intro">
+          <p className="eyebrow">
+            <span className="eyebrow-dot" aria-hidden="true" />
+            Contact us
+          </p>
+          <h1 className="section-title">
+            Tell us what you need <em>cleaned.</em>
+          </h1>
+          <p className="section-lead">
+            Questions, a custom job, or a space that does not fit the quote builder? Send a message and a real person
+            will get back to you.
+          </p>
+
+          <div className="contact-methods">
+            <a className="contact-method" href={BUSINESS.phoneHref}>
+              <span className="contact-method-icon contact-icon-phone" aria-hidden="true">
+                <Phone size={20} />
+              </span>
+              <span>
+                <small>Call or text</small>
+                <strong>{BUSINESS.phone}</strong>
+              </span>
+            </a>
+            <a className="contact-method" href={`mailto:${businessEmail}`}>
+              <span className="contact-method-icon contact-icon-email" aria-hidden="true">
+                <Mail size={20} />
+              </span>
+              <span>
+                <small>Email</small>
+                <strong>{businessEmail}</strong>
+              </span>
+            </a>
+            <div className="contact-method contact-method-static">
+              <span className="contact-method-icon contact-icon-area" aria-hidden="true">
+                <MapPin size={20} />
+              </span>
+              <span>
+                <small>Service area</small>
+                <strong>{BUSINESS.serviceArea}</strong>
+              </span>
+            </div>
+            <div className="contact-method contact-method-static">
+              <span className="contact-method-icon contact-icon-hours" aria-hidden="true">
+                <Clock size={20} />
+              </span>
+              <span>
+                <small>Open</small>
+                <strong>{BUSINESS.hours}</strong>
+              </span>
+            </div>
+          </div>
+
+          <div className="contact-quote-card">
+            <div>
+              <strong>Need a price right now?</strong>
+              <p>The instant quote takes about a minute and needs no email.</p>
+            </div>
+            <PageLink to="/quote" navigate={navigate} className="btn btn-primary btn-sm">
+              Get a quote
+              <ArrowRight size={16} aria-hidden="true" />
+            </PageLink>
+          </div>
+        </div>
+
+        <div className="contact-form-card">
+          {result ? (
+            <div className="contact-success" role="status">
+              <span className="contact-success-icon" aria-hidden="true">
+                <CircleCheck size={30} />
+              </span>
+              <h2>Thanks{firstName ? `, ${firstName}` : ''}! Your message is in.</h2>
+              <p>
+                {result.delivered
+                  ? 'We sent your message to our team. We will reply within one business day.'
+                  : `Your message was saved. For urgent requests, please call us at ${BUSINESS.phone}.`}
+              </p>
+              {result.reference ? (
+                <p className="contact-ref">
+                  Your reference: <strong>{result.reference}</strong>
+                </p>
+              ) : null}
+              <div className="contact-success-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setResult(null);
+                    setSentName('');
+                  }}
+                >
+                  Send another message
+                </button>
+                <PageLink to="/quote" navigate={navigate} className="btn btn-outline">
+                  Get an instant quote
+                  <ArrowRight size={16} aria-hidden="true" />
+                </PageLink>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} noValidate>
+              <div className="contact-form-head">
+                <p className="modal-eyebrow">Send a message</p>
+                <h2>How can we help?</h2>
+                <p>Pick the details that fit your space. Fields marked * are required.</p>
+              </div>
+
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="contact-name">Full name *</label>
+                  <input
+                    id="contact-name"
+                    name="name"
+                    autoComplete="name"
+                    placeholder="Alex Morgan"
+                    value={form.name}
+                    onChange={(event) => update('name', event.target.value)}
+                    aria-invalid={Boolean(errors.name)}
+                    aria-describedby={errors.name ? 'contact-err-name' : undefined}
+                  />
+                  {errors.name ? (
+                    <span className="field-error" id="contact-err-name">
+                      {errors.name}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="contact-email">Email *</label>
+                  <input
+                    id="contact-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="alex@example.com"
+                    value={form.email}
+                    onChange={(event) => update('email', event.target.value)}
+                    aria-invalid={Boolean(errors.email)}
+                    aria-describedby={errors.email ? 'contact-err-email' : undefined}
+                  />
+                  {errors.email ? (
+                    <span className="field-error" id="contact-err-email">
+                      {errors.email}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="contact-phone">Phone (optional)</label>
+                  <input
+                    id="contact-phone"
+                    name="phone"
+                    type="tel"
+                    autoComplete="tel"
+                    placeholder="(416) 555-0123"
+                    value={form.phone}
+                    onChange={(event) => update('phone', event.target.value)}
+                    aria-invalid={Boolean(errors.phone)}
+                    aria-describedby={errors.phone ? 'contact-err-phone' : undefined}
+                  />
+                  {errors.phone ? (
+                    <span className="field-error" id="contact-err-phone">
+                      {errors.phone}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="contact-reply">Preferred reply</label>
+                  <select
+                    id="contact-reply"
+                    name="preferredContact"
+                    value={form.preferredContact}
+                    onChange={(event) => update('preferredContact', event.target.value)}
+                    aria-invalid={Boolean(errors.preferredContact)}
+                  >
+                    {CONTACT_METHODS.map((method) => (
+                      <option key={method.id} value={method.id}>
+                        {method.label}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.preferredContact ? <span className="field-error">{errors.preferredContact}</span> : null}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="contact-topic">What do you need? *</label>
+                  <select
+                    id="contact-topic"
+                    name="topic"
+                    value={form.topic}
+                    onChange={(event) => update('topic', event.target.value)}
+                    aria-invalid={Boolean(errors.topic)}
+                  >
+                    {CONTACT_TOPICS.map((topic) => (
+                      <option key={topic.id} value={topic.id}>
+                        {topic.label}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.topic ? <span className="field-error">{errors.topic}</span> : null}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="contact-frequency">How often?</label>
+                  <select
+                    id="contact-frequency"
+                    name="frequency"
+                    value={form.frequency}
+                    onChange={(event) => update('frequency', event.target.value)}
+                  >
+                    {CONTACT_FREQUENCIES.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="contact-size">Space size</label>
+                  <select
+                    id="contact-size"
+                    name="spaceSize"
+                    value={form.spaceSize}
+                    onChange={(event) => update('spaceSize', event.target.value)}
+                  >
+                    {CONTACT_SIZES.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="contact-timeline">When do you need it?</label>
+                  <select
+                    id="contact-timeline"
+                    name="timeline"
+                    value={form.timeline}
+                    onChange={(event) => update('timeline', event.target.value)}
+                  >
+                    {CONTACT_TIMELINES.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field field-full">
+                  <label htmlFor="contact-message">Tell us about the job *</label>
+                  <textarea
+                    id="contact-message"
+                    name="message"
+                    rows={5}
+                    maxLength={1500}
+                    placeholder="Rooms, condition, special requests, parking, pets…"
+                    value={form.message}
+                    onChange={(event) => update('message', event.target.value)}
+                    aria-invalid={Boolean(errors.message)}
+                    aria-describedby={errors.message ? 'contact-err-message' : undefined}
+                  />
+                  {errors.message ? (
+                    <span className="field-error" id="contact-err-message">
+                      {errors.message}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="contact-honeypot" aria-hidden="true">
+                <label htmlFor="contact-website">Leave this field empty</label>
+                <input
+                  id="contact-website"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={form.website}
+                  onChange={(event) => update('website', event.target.value)}
+                />
+              </div>
+
+              {serverError ? (
+                <div className="form-error" role="alert">
+                  <CircleAlert size={17} aria-hidden="true" />
+                  <span>{serverError}</span>
+                </div>
+              ) : null}
+
+              <button type="submit" className="btn btn-primary btn-block contact-submit" disabled={submitting}>
+                {submitting ? (
+                  <>
+                    <LoaderCircle size={18} className="spin" aria-hidden="true" />
+                    Sending…
+                  </>
+                ) : (
+                  <>
+                    Send message
+                    <Send size={17} aria-hidden="true" />
+                  </>
+                )}
+              </button>
+              <p className="contact-fine">
+                We usually reply within one business day. Your details are only used to answer your message.
+              </p>
+            </form>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function NotFoundPage({ navigate }) {
+  return (
+    <section className="section not-found-section">
+      <div className="container">
+        <div className="not-found-card">
+          <p className="eyebrow">Page not found</p>
+          <h1 className="section-title">
+            We could not find that <em>page.</em>
+          </h1>
+          <p className="section-lead">
+            The link may be old, or the page may have moved. Head back home or get an instant quote.
+          </p>
+          <div className="hero-actions">
+            <PageLink to="/" navigate={navigate} className="btn btn-primary">
+              Back to home
+            </PageLink>
+            <PageLink to="/quote" navigate={navigate} className="btn btn-outline">
+              Get an instant quote
+              <ArrowRight size={17} aria-hidden="true" />
+            </PageLink>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -958,8 +1519,20 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
-  const path = location.pathname.replace(/\/+$/, '') || '/';
+  const path = normalizePath(location.pathname);
   const params = new URLSearchParams(location.search);
+
+  let routePath = path;
+  if (routePath === '/' && params.get('cancelled') === '1' && params.get('booking')) {
+    routePath = '/quote';
+  }
+
+  useEffect(() => {
+    let title = PAGE_META[routePath]?.title || PAGE_META['/'].title;
+    if (path.startsWith('/booking/')) title = 'Your booking — Brightside Cleaning Co.';
+    if (path === '/demo-checkout') title = 'Checkout — Brightside Cleaning Co.';
+    document.title = title;
+  }, [path, routePath]);
 
   if (path.startsWith('/booking/')) {
     const ref = decodeURIComponent(path.split('/')[2] || '').toUpperCase();
@@ -970,5 +1543,42 @@ export default function App() {
     return <DemoCheckout refCode={(params.get('ref') || '').toUpperCase()} navigate={navigate} />;
   }
 
-  return <HomePage config={config} navigate={navigate} initialSearch={location.search} />;
+  const payConfig = config || FALLBACK_CONFIG;
+  const chooseSpace = (spaceType) => navigate(`/quote?space=${encodeURIComponent(spaceType)}`);
+
+  let content;
+  switch (routePath) {
+    case '/':
+      content = <HomePage navigate={navigate} onChooseSpace={chooseSpace} />;
+      break;
+    case '/services':
+      content = <ServicesPage navigate={navigate} onChooseSpace={chooseSpace} />;
+      break;
+    case '/quote':
+      content = <QuotePage config={payConfig} navigate={navigate} initialSearch={location.search} />;
+      break;
+    case '/how-it-works':
+      content = <HowItWorksPage navigate={navigate} />;
+      break;
+    case '/payments':
+      content = <PaymentsPage config={payConfig} navigate={navigate} />;
+      break;
+    case '/reviews':
+      content = <ReviewsPage navigate={navigate} />;
+      break;
+    case '/faq':
+      content = <FaqPage navigate={navigate} />;
+      break;
+    case '/contact':
+      content = <ContactPage config={payConfig} navigate={navigate} />;
+      break;
+    default:
+      content = <NotFoundPage navigate={navigate} />;
+  }
+
+  return (
+    <SiteLayout navigate={navigate} currentPath={routePath} onChooseSpace={chooseSpace}>
+      {content}
+    </SiteLayout>
+  );
 }

@@ -21,12 +21,18 @@ import {
   publicBooking,
   validateBooking,
 } from '../shared/bookings.js';
+import {
+  createContactReference,
+  sendContactEmail,
+  validateContact,
+} from '../shared/contact.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.join(__dirname, '..');
 const dataDir = path.join(rootDir, 'data');
 const bookingsFile = path.join(dataDir, 'bookings.json');
+const contactsFile = path.join(dataDir, 'contact-messages.json');
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
@@ -51,6 +57,19 @@ function readBookings() {
 function writeBookings(bookings) {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(bookingsFile, JSON.stringify(bookings, null, 2));
+}
+
+function readContacts() {
+  try {
+    return JSON.parse(fs.readFileSync(contactsFile, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function writeContacts(contacts) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(contactsFile, JSON.stringify(contacts, null, 2));
 }
 
 /* ---------- Stripe helpers ---------- */
@@ -92,7 +111,7 @@ async function createStripeCheckout(req, booking) {
     metadata: { bookingRef: booking.ref },
     payment_intent_data: { metadata: { bookingRef: booking.ref } },
     success_url: `${baseUrl}/booking/${booking.ref}?paid=1`,
-    cancel_url: `${baseUrl}/?booking=${booking.ref}&cancelled=1#quote`,
+    cancel_url: `${baseUrl}/quote?booking=${booking.ref}&cancelled=1`,
   });
 
   return { sessionId: session.id, url: session.url };
@@ -261,6 +280,45 @@ app.post('/api/demo-pay', (req, res) => {
   writeBookings(bookings);
 
   return res.json({ booking: publicBooking(booking) });
+});
+
+app.post('/api/contact', async (req, res) => {
+  const body = req.body || {};
+
+  // Hidden honeypot field: quietly accept bot submissions without storing or emailing them.
+  if (cleanText(body.website, 200)) {
+    return res.status(201).json({ ok: true, reference: '', delivered: false });
+  }
+
+  const input = validateContact(body);
+  if (Object.keys(input.errors).length > 0) {
+    return res.status(400).json({ error: 'Please check the highlighted details.', errors: input.errors });
+  }
+
+  const contacts = readContacts();
+  const ref = createContactReference(contacts);
+  const record = {
+    ref,
+    createdAt: new Date().toISOString(),
+    status: 'new',
+    ...input.contact,
+  };
+
+  let delivered = false;
+  try {
+    const result = await sendContactEmail(process.env, input.contact, ref);
+    delivered = result.delivered;
+    record.emailStatus = result.delivered ? 'sent' : result.reason || 'not_configured';
+  } catch (error) {
+    record.emailStatus = 'failed';
+    record.emailError = error.message;
+    console.error(`Contact email failed for ${ref}:`, error.message);
+  }
+
+  record.delivered = delivered;
+  contacts[ref] = record;
+  writeContacts(contacts);
+  return res.status(201).json({ ok: true, reference: ref, delivered });
 });
 
 app.use('/api', (_req, res) => {

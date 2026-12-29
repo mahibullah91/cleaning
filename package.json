@@ -8,8 +8,8 @@
     "build": "vite build",
     "build:pages": "npm run build && node scripts/prepare-pages.mjs",
     "start": "NODE_ENV=production node server/index.js",
-    "cf:dev": "npm run build && wrangler dev",
-    "cf:deploy": "npm run build && wrangler deploy",
+    "cf:dev": "npm run build && wrangler dev --config cloudflare/worker.jsonc",
+    "cf:deploy": "npm run build && wrangler deploy --config cloudflare/worker.jsonc",
     "cf:pages:deploy": "npm run build:pages && wrangler pages deploy dist-pages --project-name=muhibcleaning --branch=main",
     "test": "node --test"
   },

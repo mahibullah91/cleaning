@@ -9,3 +9,4 @@ dist-pages
 data/*.json
 .DS_Store
 npm-debug.log*
+/freebuff-sites-build/
